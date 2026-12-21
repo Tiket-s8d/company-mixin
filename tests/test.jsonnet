@@ -1,18 +1,18 @@
 // Keep expected results independent of the generated alert expression.
 local cases = [
-  { cluster: 'east', namespace: 'shop', owners: ['checkout'], expected: 'checkout' },
-  { cluster: 'east', namespace: 'orders', owners: ['shipping'], expected: 'shipping' },
-  { cluster: 'west', namespace: 'shop', owners: ['catalog'], expected: 'catalog' },
-  { cluster: 'east', namespace: 'missing', owners: [], expected: 'unassigned' },
-  { cluster: 'east', namespace: 'ambiguous', owners: ['one', 'two'], expected: 'unassigned' },
-  { cluster: 'east', namespace: 'healthy', owners: ['checkout'], expected: null },
+  { namespace: 'shop', owners: ['checkout'], expected: 'checkout' },
+  { namespace: 'orders', owners: ['shipping'], expected: 'shipping' },
+  { namespace: 'mixed', owners: ['catalog'], expected: 'catalog' },
+  { namespace: 'missing', owners: [], expected: 'unassigned' },
+  { namespace: 'ambiguous', owners: ['one', 'two'], expected: 'unassigned' },
+  { namespace: 'healthy', owners: ['checkout'], expected: null },
 ];
 
-// Reuse the Pod name to catch accidental joins across namespaces or clusters.
-local key(c) = 'cluster="%s",namespace="%s",pod="api-0"' % [c.cluster, c.namespace];
+// Reuse the Pod name to catch accidental joins across namespaces.
+local key(c) = 'namespace="%s",pod="api-0"' % c.namespace;
 local counters = [
   {
-    series: 'container_oom_events_total{%s,container="app"}' % key(c),
+    series: 'container_oom_events_total{%s,container="app"}' % (key(c) + (if c.namespace == 'mixed' then ',cluster="east"' else '')),
     values: if c.expected == null then '0x12' else '0x3 1x8',
   }
   for c in cases
@@ -28,7 +28,6 @@ local owners = [
 local firing = [
   {
     exp_labels: {
-      cluster: c.cluster,
       namespace: c.namespace,
       pod: 'api-0',
       container: 'app',

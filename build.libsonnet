@@ -6,7 +6,9 @@ local alerts = (import 'lib/alerts.libsonnet')(upstream, c);
 local boards = (import 'lib/dashboards.libsonnet')(upstream, c);
 local rules = { groups: [{ name: 'company-kubernetes-apps', rules: alerts }] };
 local recordings = {
-  groups: [g for g in upstream.prometheusRules.groups if std.startsWith(g.name, 'k8s.rules.')],
+  groups: [g {
+    rules: [r { expr: (import 'lib/single-cluster.libsonnet').expr(r.expr) } for r in g.rules],
+  } for g in upstream.prometheusRules.groups if std.startsWith(g.name, 'k8s.rules.')],
 };
 local vm(name, spec) = {
   apiVersion: 'operator.victoriametrics.com/v1beta1',

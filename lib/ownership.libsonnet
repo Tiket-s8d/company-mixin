@@ -6,7 +6,7 @@ function(expr, scope, ownerLabel)
          std.member(letters, ownerLabel[0]) &&
          std.all([std.member(letters + '0123456789', ch) for ch in std.stringChars(ownerLabel)])
          : 'Invalid owner label: ' + ownerLabel;
-  local keys = 'cluster, namespace, ' + scope;
+  local keys = 'namespace, ' + scope;
   // Collapse replicas of kube-state-metrics before counting distinct owners.
   local owners = 'max by (%s, %s) (kube_%s_labels{%s!=""})' %
                  [keys, ownerLabel, scope, ownerLabel];

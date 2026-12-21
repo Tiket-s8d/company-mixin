@@ -4,7 +4,7 @@ function(upstream, c)
   assert std.isNumber(c.restartThreshold) && c.restartThreshold > 0 : 'restartThreshold must be positive';
   local containerAlert(name, summary, query, condition) = {
     alert: name,
-    expr: 'max by (cluster, namespace, pod, container) (%s) %s' % [query, condition],
+    expr: 'max by (namespace, pod, container) (%s) %s' % [query, condition],
     annotations: { summary: summary },
     labels: {},
   };
@@ -40,7 +40,7 @@ function(upstream, c)
     local rule = matches[0];
     local options = c.alerts[name];
     rule {
-      expr: withTeam(rule.expr, options.scope, c.ownerLabel),
+      expr: withTeam((import 'single-cluster.libsonnet').expr(rule.expr), options.scope, c.ownerLabel),
       'for': options['for'],
       labels+: { severity: options.severity },
     };

@@ -1,5 +1,5 @@
 // One workload and two Pods. Pod and Deployment belong to different teams.
-local common = { cluster: 'east', namespace: 'shop' };
+local common = { namespace: 'shop' };
 local pod = common + { pod: 'api-0' };
 local deployment = common + { deployment: 'api' };
 local job = { job: 'kube-state-metrics' };

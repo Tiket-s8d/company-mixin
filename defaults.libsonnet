@@ -8,7 +8,7 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
   upstream: {
     kubeStateMetricsSelector: 'job="kube-state-metrics"',
     cadvisorSelector: 'job="kubelet", metrics_path="/metrics/cadvisor"',
-    clusterLabel: 'cluster',
+    showMultiCluster: false,
   },
   alerts: {
     KubePodCrashLooping: rule('pod', 'critical', '5m'),
