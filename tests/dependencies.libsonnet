@@ -9,17 +9,32 @@ assert std.all([t.range && !t.instant && t.format == 'time_series' for t in time
 assert [t.legendFormat for t in timeline.targets] == [
   'Service Up', 'Service Ready', '{{component_severity}} · {{component_type}} / {{component_name}}',
 ];
-local query(id, severity='.*', service='X', target=0, board=dashboard) =
-  std.foldl(function(q, v) std.strReplace(q, '${' + v[0] + ':regex}', v[1]), [
+local interpolate(expr, service, severity, component='.*') =
+  std.foldl(function(q, v) std.strReplace(q, '$' + v[0], v[1]), [
     ['service_name', service], ['component_type', '.*'],
-    ['component_name', '.*'], ['component_severity', severity],
-  ], panel(board, id).targets[target].expr);
+    ['component_name', component], ['component_severity', severity],
+  ], expr);
+local query(id, severity='.*', service='X', target=0, board=dashboard) =
+  interpolate(panel(board, id).targets[target].expr, service, severity);
+// Test the actual selector sent as match[] by each chained label_values query.
+local variable(board, name) = [v for v in board.templating.list if v.name == name][0];
+local dotted = 'service_X.namespace_service';
+local selector(name, board=dashboard, component='.*') =
+  local queryText = variable(board, name).query;
+  local prefix = 'label_values(';
+  local suffix = ', ' + name + ')';
+  assert std.startsWith(queryText, prefix) && std.endsWith(queryText, suffix);
+  interpolate(queryText[std.length(prefix):std.length(queryText) - std.length(suffix)], dotted, '.*', component);
+assert !variable(dashboard, 'service_name').multi && !variable(dashboard, 'service_name').includeAll;
+assert selector('component_type') == 'service_component_health_status{service_name="service_X.namespace_service"}';
+assert selector('component_type', build(1, 'service')) == 'service_component_health_status{service="service_X.namespace_service"}';
 local check(expr, samples, time='1m') = { expr: expr, eval_time: time, exp_samples: samples };
 local sample(value, labels='{}') = { labels: labels, value: value };
 local service(value) = [sample(value, '{service_name="X"}')];
 local db = 'service_name="X",component_type="database",component_name="postgresql",component_severity="major"';
 local api = 'service_name="X",component_type="service",component_name="Y",component_severity="minor"';
 local metric = 'service_component_health_status';
+local dottedLabels = 'service_name="' + dotted + '",component_type="service",component_name="Y.backend",component_severity="minor"';
 local dependencies(y) = [sample(2, '{' + db + '}'), sample(y, '{' + api + '}')];
 local graph(y, color, text) = [
   sample(2, '{' + db + ',source="X",target="database:postgresql",id="X|database:postgresql|major",color="#299c46",mainstat="Healthy",secondarystat="major"}'),
@@ -37,8 +52,19 @@ local graph(y, color, text) = [
     { series: 'service_up_status{service_name="X",instance="b"}', values: '1x4' },
     { series: 'service_up_status{service="legacy"}', values: '1x4' },
     { series: 'service_ready_status{service_name="invalid"}', values: '7x4' },
+    { series: metric + '{' + dottedLabels + '}', values: '1x4' },
+    { series: metric + '{' + std.strReplace(dottedLabels, dotted, 'service_XZnamespace_service') + '}', values: '0x4' },
+    { series: metric + '{' + std.strReplace(dottedLabels, dotted, 'service_X.other') + '}', values: '0x4' },
+    { series: 'service_ready_status{service_name="' + dotted + '"}', values: '1x4' },
+    { series: 'service_up_status{service="' + dotted + '"}', values: '1x4' },
   ],
   metricsql_expr_test: [
+    check('count(' + selector('component_type') + ')', [sample(1)]),
+    check('count(' + selector('component_name') + ')', [sample(1)]),
+    check('count(' + selector('component_severity', component=@'Y\\.backend') + ')', [sample(1)]),
+    check(query(11, service=dotted, target=2), [sample(2, '{' + dottedLabels + '}')]),
+    check(query(3, service=dotted), [sample(2, '{service_name="' + dotted + '"}')]),
+    check(query(2, service=dotted, board=build(1, 'service')), [sample(2, '{service="' + dotted + '"}')]),
     check(query(2), service(2)),
     check(query(3), service(2)),
     check(query(3), service(1), '2m'),

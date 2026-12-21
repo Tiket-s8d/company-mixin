@@ -4,11 +4,13 @@ function(healthy, serviceLabel='service_name')
   assert std.member(['service_name', 'service'], serviceLabel) : 'Expected service_name or service';
   local ds = { type: 'prometheus', uid: '$datasource' };
   local metric = 'service_component_health_status';
-  local service = serviceLabel + '=~"${service_name:regex}"';
+  // Service is a single literal, including the namespace suffix. Let the
+  // Prometheus datasource escape multi-value filters for the query string.
+  local service = serviceLabel + '="$service_name"';
   local filters = [
-    'component_type=~"${component_type:regex}"',
-    'component_name=~"${component_name:regex}"',
-    'component_severity=~"${component_severity:regex}"',
+    'component_type=~"$component_type"',
+    'component_name=~"$component_name"',
+    'component_severity=~"$component_severity"',
   ];
   local select(n) = metric + '{' + std.join(', ', [service] + filters[:n]) + '}';
   // On binary gauges min + max gives 0 for none, 1 for some, 2 for all.

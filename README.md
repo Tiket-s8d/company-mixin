@@ -45,7 +45,7 @@ make example FILE=oomkilled.jsonnet
 
 Выберите один сервис в Service. В блоке **Service & dependency health** на одной временной шкале идут Service Up, Service Ready и отдельная строка для каждой зависимости. Фильтры Type, Component и Severity ограничивают только зависимости. Даже если ни одна из них не подходит, Up и Ready остаются видны при наличии данных.
 
-По умолчанию имя сервиса читается из `service_name`. Если все три метрики используют `service`, задайте `serviceLabel: 'service'` в `config.libsonnet` и пересоберите дашборд. Одинаковые имена сервисов в разных окружениях будут объединены, поэтому используйте источник с подходящей областью данных.
+Service выбирает одно полное значение метки по точному совпадению. Например, для `service_X.namespace_service` в запрос попадает `service_name="service_X.namespace_service"`. Точка и суффикс namespace сохраняются. По умолчанию используется метка `service_name`. Если все три метрики используют `service`, задайте `serviceLabel: 'service'` в `config.libsonnet` и пересоберите дашборд. Одинаковые полные имена в разных окружениях будут объединены, поэтому используйте источник с подходящей областью данных.
 
 ```promql
 service_component_health_status{service_name="X",component_type="database",component_name="postgresql",component_severity="major"} 1
