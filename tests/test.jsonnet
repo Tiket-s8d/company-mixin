@@ -57,5 +57,5 @@ local check(time, expected) = {
       check('6m', firing),
       check('12m', []),
     ],
-  }, import 'scenarios.libsonnet', import 'dependencies.libsonnet', import 'service-pods.libsonnet'],
+  }, import 'scenarios.libsonnet', import 'dependencies.libsonnet', import 'service-pods.libsonnet', import 'service-http.libsonnet'],
 }

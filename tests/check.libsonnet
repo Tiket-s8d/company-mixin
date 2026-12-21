@@ -2,7 +2,7 @@ function(alerts, dashboards, c)
   local actual = std.sort([a.alert for a in alerts]);
   local expected = std.objectFields(c.alerts);
   local expectedRows = {
-    'service-dependencies.json': ['Service · $service_name', 'Service & dependency health', 'Kubernetes Pods', 'Dependency map', 'Current status'],
+    'service-dependencies.json': ['Service · $service_name', 'Service & dependency health', 'HTTP', 'Kubernetes Pods', 'Dependency map', 'Current status'],
     'k8s-resources-namespace.json': ['Overview', 'CPU', 'Memory', 'Network', 'Storage I/O'],
     'k8s-resources-pod.json': ['CPU', 'Memory', 'Network', 'Storage I/O'],
     'k8s-resources-workload.json': ['CPU', 'Memory', 'Network'],
