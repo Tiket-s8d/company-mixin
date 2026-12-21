@@ -1,10 +1,10 @@
-function(c)
+function(c, groupName='company-kubernetes-apps')
 local upstream = (import 'github.com/kubernetes-sigs/kubernetes-mixin/mixin.libsonnet') {
   _config+:: c.upstream,
 };
 local alerts = (import 'lib/alerts.libsonnet')(upstream, c);
 local boards = (import 'lib/dashboards.libsonnet')(upstream, c);
-local rules = { groups: [{ name: 'company-kubernetes-apps', rules: alerts }] };
+local rules = { groups: [{ name: groupName, rules: alerts }] };
 local recordings = {
   groups: [g {
     rules: [r { expr: (import 'lib/single-cluster.libsonnet').expr(r.expr) } for r in g.rules],
@@ -21,7 +21,7 @@ assert std.length(recordings.groups) > 0 : 'Missing Kubernetes recording rules';
 assert (import 'tests/check.libsonnet')(alerts, boards, c);
 {
   'rules.yaml': std.manifestYamlDoc(rules),
-  'vmrule.yaml': std.manifestYamlDoc(vm('company-kubernetes-apps', rules)),
+  'vmrule.yaml': std.manifestYamlDoc(vm(groupName, rules)),
   'recording-rules.yaml': std.manifestYamlDoc(recordings),
   'vmrule-recording.yaml': std.manifestYamlDoc(vm('company-kubernetes-recording', recordings)),
 } + {

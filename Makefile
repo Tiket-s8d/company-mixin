@@ -1,11 +1,14 @@
 VMALERT_TOOL ?= vmalert-tool
 
-.PHONY: install generate test
+.PHONY: install generate example test
 install:
 	jb install
 
 generate:
 	sh scripts/render.sh
+
+example:
+	sh scripts/example.sh
 
 test: generate
 	mkdir -p .test/dashboards

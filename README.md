@@ -15,6 +15,30 @@ make test
 
 Нужны make и установленный vmalert-tool в PATH. Для бинарника с другим именем задайте абсолютный путь, например `make test VMALERT_TOOL="$HOME/bin/vmalert-tool-darwin-arm64-prod"`. На Intel выбирайте amd64. Проверено с go-jsonnet 0.21.0, jb 0.6.0 и vmalert-tool 1.158.0 на Windows. Инструменты и зависимости в архив не включены.
 
+## Сборка одного примера
+
+После `make install` выполните из корня проекта
+
+```sh
+make example FILE=oomkilled.jsonnet
+```
+
+Можно передать и `FILE=oomkilled` или `FILE=examples/oomkilled.jsonnet`.
+В `generated/examples/oomkilled/` появятся `rules.yaml` для vmalert и `vmrule.yaml` для VictoriaMetrics Operator. Оба файла содержат один и тот же алерт. Выберите один формат. Команда работает локально и сохраняет основную сборку.
+
+| FILE | Алерт |
+|---|---|
+| `crashloop.jsonnet` | KubePodCrashLooping |
+| `pod-not-ready.jsonnet` | KubePodNotReady |
+| `container-waiting.jsonnet` | KubeContainerWaiting |
+| `replicas-mismatch.jsonnet` | KubeDeploymentReplicasMismatch |
+| `rollout-stuck.jsonnet` | KubeDeploymentRolloutStuck |
+| `oomkilled.jsonnet` | KubeContainerOOMKilled |
+| `frequent-restarts.jsonnet` | KubeContainerFrequentRestarts |
+| `image-pull-failed.jsonnet` | KubeContainerImagePullFailed |
+
+Для исключённого из основного профиля алерта пример берёт параметры из `defaults.libsonnet`. Отдельно доступен `make example FILE=pod.jsonnet` с тремя алертами, recording rules и дашбордом Pod.
+
 ## Где менять настройки
 
 Полный профиль лежит в defaults.libsonnet. Пользовательские изменения вносите в config.libsonnet. Пример замены всего списка на два алерта и один дашборд
