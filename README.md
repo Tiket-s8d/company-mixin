@@ -75,11 +75,18 @@ service_up_status{service_name="X"} 1
 
 | Панель | Что показывает |
 |---|---|
-| Pod health | История каждого Pod. Для фазы Running отдельно проверяется Ready. При удалении приоритет получает Terminating. |
-| Current Pods | Текущий статус, нода и число рестартов контейнеров за последние 15 минут. У Pod без назначенной ноды поле Node пустое. |
+| CPU usage · cores | Среднее число занятых ядер за 5 минут по каждому Pod. Например, 0,5 ядра соответствует 500m. |
+| CPU usage / limit | Потребление CPU каждого контейнера в процентах от его лимита. |
+| CPU throttling | Доля периодов CFS с ограничением CPU за 5 минут по контейнерам. Это доля периодов, а не процент потерянного процессорного времени. |
+| RAM · working set | Сумма рабочего набора памяти контейнеров каждого Pod. |
+| RAM usage / limit | Рабочий набор памяти каждого контейнера в процентах от его лимита. |
+| OOM events · 5m | Прирост счётчика событий нехватки памяти за последние 5 минут по каждому Pod. |
+| Pods & restarts | Нода и число рестартов контейнеров за последние 15 минут. У Pod без назначенной ноды поле Node пустое. |
 | Container issues · now | Причина текущего ожидания или завершения контейнера, кроме Completed. После восстановления строка исчезает. |
 
-Нужны метрики kube-state-metrics в том же источнике данных. При пустом блоке проверьте `kube_pod_owner`, для Deployment также `kube_replicaset_owner`, затем `kube_pod_status_phase` и `kube_pod_status_ready`. За дополнительные поля отвечают `kube_pod_info`, `kube_pod_deletion_timestamp`, `kube_pod_container_status_restarts_total`, `kube_pod_container_status_waiting_reason` и `kube_pod_container_status_terminated_reason`. При отсутствии метрик причин пустая таблица не подтверждает отсутствие проблем. Имена без namespace не используются для поиска Pod.
+Для этих графиков нужны метрики cAdvisor и kube-state-metrics в одном источнике данных. При пустом блоке проверьте `kube_pod_owner` и для Deployment также `kube_replicaset_owner`. Для CPU и памяти используются `container_cpu_usage_seconds_total` и `container_memory_working_set_bytes`. В абсолютное потребление входят все наблюдаемые контейнеры, кроме служебного POD и рядов с пустым именем контейнера. Графики процентов показывают только контейнеры с положительным лимитом в `kube_pod_container_resource_limits`.
+
+Throttling требует `container_cpu_cfs_throttled_periods_total` и `container_cpu_cfs_periods_total`. Для OOM нужен `container_oom_events_total`. Отсутствие счётчика оставляет пробел на графике. Таблицы используют `kube_pod_info`, `kube_pod_container_status_restarts_total`, `kube_pod_container_status_waiting_reason` и `kube_pod_container_status_terminated_reason`. Общая шкала Up и Ready остаётся в разделе **Service & dependency health**.
 
 ## Где менять настройки
 

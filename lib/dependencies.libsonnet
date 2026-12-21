@@ -129,13 +129,13 @@ function(healthy, serviceLabel='service_name')
         },
       },
     ] + pods.panels + [
-      row(6, 'Dependency map', 37),
-      panel(7, 'nodeGraph', 'Direct dependencies · $service_name', position(0, 38, 24, 13), edges) {
+      row(6, 'Dependency map', pods.nextY),
+      panel(7, 'nodeGraph', 'Direct dependencies · $service_name', position(0, pods.nextY + 1, 24, 13), edges) {
         description: 'Green = healthy, orange = partial, red = unavailable. Hover over a link for severity.',
         options: {},
       },
-      row(8, 'Current status', 51),
-      panel(9, 'table', 'Components', position(0, 52, 24, 8), details) {
+      row(8, 'Current status', pods.nextY + 14),
+      panel(9, 'table', 'Components', position(0, pods.nextY + 15, 24, 8), details) {
         description: 'Healthy / reporting counts binary samples, assuming one series per instance.',
         transformations: [{ id: 'organize', options: {
           excludeByName: { Time: true, ok: true, total: true, [serviceLabel]: true },
