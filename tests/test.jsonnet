@@ -49,13 +49,20 @@ local check(time, expected) = {
 {
   rule_files: ['rules.yaml', 'recording-rules.yaml'],
   evaluation_interval: '1m',
-  tests: [{
-    interval: '1m',
-    input_series: counters + owners,
-    alert_rule_test: [
-      check('2m', []),
-      check('6m', firing),
-      check('12m', []),
-    ],
-  }, import 'scenarios.libsonnet', import 'dependencies.libsonnet', import 'service-pods.libsonnet', import 'service-http.libsonnet'],
+  tests: [
+    {
+      interval: '1m',
+      input_series: counters + owners,
+      alert_rule_test: [
+        check('2m', []),
+        check('6m', firing),
+        check('12m', []),
+      ],
+    },
+    import 'scenarios.libsonnet',
+    import 'dependencies.libsonnet',
+    import 'service-pods.libsonnet',
+    import 'service-http.libsonnet',
+    import 'service-http-client.libsonnet',
+  ],
 }

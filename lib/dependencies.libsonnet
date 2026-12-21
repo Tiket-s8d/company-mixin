@@ -4,7 +4,8 @@ function(healthy, serviceLabel='service_name')
   assert std.member(['service_name', 'service'], serviceLabel) : 'Expected service_name or service';
   local ds = { type: 'prometheus', uid: '$datasource' };
   local http = (import 'service-http.libsonnet')(ds, 19);
-  local pods = (import 'service-pods.libsonnet')(ds, http.nextY);
+  local client = (import 'service-http-client.libsonnet')(ds, http.nextY);
+  local pods = (import 'service-pods.libsonnet')(ds, client.nextY);
   local metric = 'service_component_health_status';
   // Service is a single literal, including the namespace suffix. Let the
   // Prometheus datasource escape multi-value filters for the query string.
@@ -129,7 +130,7 @@ function(healthy, serviceLabel='service_name')
           tooltip: { mode: 'multi', sort: 'none' },
         },
       },
-    ] + http.panels + pods.panels + [
+    ] + http.panels + client.panels + pods.panels + [
       row(6, 'Dependency map', pods.nextY),
       panel(7, 'nodeGraph', 'Direct dependencies · $service_name', position(0, pods.nextY + 1, 24, 13), edges) {
         description: 'Green = healthy, orange = partial, red = unavailable. Hover over a link for severity.',

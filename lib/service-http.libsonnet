@@ -1,14 +1,11 @@
-// Incoming HTTP only. Pick a complete set of status codes or buckets at each
-// step. Plain "or" would mix in missing status codes from the legacy exporter.
+// Incoming HTTP. Outgoing requests are grouped by destination in service-http-client.
 function(ds, y)
+  local http = (import 'http-panels.libsonnet')(ds, y);
+  local target = http.target;
+  local chart = http.chart;
   local rates(suffix, otelLabel, legacyLabel) =
-    local aggregate(prefix, label, service) =
-      'sum by (%s) (rate(%s_request_duration_seconds_%s{%s="$service_name"}[5m]))' %
-      [label, prefix, suffix, service];
-    local family(prefix, label) =
-      aggregate(prefix, label, 'service') + '\nor on() ' + aggregate(prefix, label, 'service_name');
-    local legacy = family('dd_service_http', legacyLabel);
-    family('http_server', otelLabel) + '\nor on() ' +
+    local legacy = http.rates('dd_service_http', suffix, legacyLabel);
+    http.rates('http_server', suffix, otelLabel) + '\nor on() ' +
     (if otelLabel == legacyLabel then legacy else
        'label_copy((%s), "%s", "%s")' % [legacy, legacyLabel, otelLabel]);
   local requests = rates('count', 'http_response_status_code', 'http_status_code');
@@ -21,36 +18,10 @@ function(ds, y)
     )
     (failures or (responses * 0))%(divide)s
   ||| % { requests: requests, code: code, divide: if ratio then ' / (responses > 0)' else '' };
-  local target(ref, legend, expr) = {
-    datasource: ds, refId: ref, legendFormat: legend, expr: expr,
-    instant: false, range: true, format: 'time_series',
-  };
   local errorTargets(ratio) = [
     target('A', '4xx', errors(4, ratio)),
     target('B', '5xx', errors(5, ratio)),
   ];
-  local chart(id, title, x, line, unit, targets, description) = {
-    id: id, title: title, type: 'timeseries', datasource: ds, targets: targets,
-    description: description,
-    gridPos: { x: x, y: y + 1 + line * 8, w: 12, h: 8 },
-    fieldConfig: {
-      defaults: {
-        unit: unit, min: 0, color: { mode: 'palette-classic' },
-        custom: { drawStyle: 'line', fillOpacity: 8, lineWidth: 2, showPoints: 'never', spanNulls: false },
-      },
-      overrides: [
-        {
-          matcher: { id: 'byName', options: t.legendFormat },
-          properties: [{ id: 'color', value: { mode: 'fixed', fixedColor: if t.legendFormat == '4xx' then 'orange' else 'red' } }],
-        }
-        for t in targets if std.member(['4xx', '5xx'], t.legendFormat)
-      ],
-    },
-    options: {
-      legend: { showLegend: true, displayMode: 'table', placement: 'bottom', calcs: ['lastNotNull', 'max'] },
-      tooltip: { mode: 'multi', sort: 'desc' },
-    },
-  };
   {
     panels: [
       {
