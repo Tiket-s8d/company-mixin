@@ -1,0 +1,70 @@
+# Company Mixin
+
+Локальная сборка на Jsonnet. Kubernetes Mixin 1.6.0 и его зависимости закреплены в jsonnetfile.lock.json. Настройки читаются прямо из config.libsonnet. Кластер, kubeconfig и доступ к VictoriaMetrics для сборки и тестов не требуются.
+
+## Запуск на macOS
+
+Из каталога с Makefile выполните
+
+```sh
+brew install jsonnet jsonnet-bundler
+make install
+make generate
+make test
+```
+
+Нужны make и установленный vmalert-tool в PATH. Для бинарника с другим именем задайте абсолютный путь, например `make test VMALERT_TOOL="$HOME/bin/vmalert-tool-darwin-arm64-prod"`. На Intel выбирайте amd64. Проверено с go-jsonnet 0.21.0, jb 0.6.0 и vmalert-tool 1.158.0 на Windows. Инструменты и зависимости в архив не включены.
+
+## Где менять настройки
+
+Полный профиль лежит в defaults.libsonnet. Пользовательские изменения вносите в config.libsonnet. Пример замены всего списка на два алерта и один дашборд
+
+```jsonnet
+(import 'defaults.libsonnet') {
+  namespace: 'monitoring',
+  ownerLabel: 'label_owner',
+  ruleLabels: { role: 'alerts' },
+  alerts: {
+    KubePodCrashLooping: { scope: 'pod', severity: 'critical', 'for': '5m' },
+    KubeContainerOOMKilled: { scope: 'pod', severity: 'critical', 'for': '0m' },
+  },
+  dashboards: ['k8s-resources-pod.json'],
+}
+```
+
+Для точечной настройки используйте `alerts+: { KubePodCrashLooping+: { 'for': '10m' } }`. Если меняете время ожидания, проверьте текст исходных аннотаций на упоминание прежнего времени. В upstream можно менять селекторы job. Ключи сопоставления в lib/ownership.libsonnet рассчитаны на cluster, namespace и pod либо deployment. Для нескольких кластеров cluster должен присутствовать на обеих сторонах.
+
+## Профиль по умолчанию
+
+| Правило | Условие | for |
+|---|---|---|
+| KubePodCrashLooping | CrashLoopBackOff за последние 5 минут | 5m |
+| KubePodNotReady | Pod не готов по критериям Mixin | 15m |
+| KubeContainerWaiting | Ожидание кроме CrashLoopBackOff | 1h |
+| KubeDeploymentReplicasMismatch | Доступных реплик меньше желаемого и обновлённые реплики не менялись 10 минут | 15m |
+| KubeDeploymentRolloutStuck | Progressing=False | 15m |
+| KubeContainerOOMKilled | Рост container_oom_events_total за 5 минут | 0m |
+| KubeContainerFrequentRestarts | Не менее restartThreshold рестартов за 15 минут | 1m |
+| KubeContainerImagePullFailed | ErrImagePull или ImagePullBackOff | 5m |
+
+Первые пять выражений импортируются. Последние три находятся в lib/alerts.libsonnet. Чтобы добавить правило, выберите его по точному имени в alerts и укажите scope. Для своего выражения сначала добавьте объект в custom. Поддерживаются pod и deployment. Результат выражения должен сохранять ключи сопоставления. Не включайте одновременно upstream join_labels и локальное обогащение для тех же меток.
+
+## Кому отправлять
+
+Проверьте в VMUI `kube_pod_labels{label_owner!=""}` и `kube_deployment_labels{label_owner!=""}`. ownerLabel означает имя метки в VictoriaMetrics. Для Kubernetes label owner обычно требуется включить owner в allowlist kube-state-metrics для соответствующего вида объекта. Метка Pod не переносится на Deployment. Если владелец есть только на Pod, для Deployment будет team="unassigned". При конфликтующих владельцах действует тот же резервный маршрут. Настройте получателя для unassigned в Alertmanager отдельно. Сборка не меняет маршрутизацию.
+
+## Результат make generate
+
+| Путь в generated/ | Назначение |
+|---|---|
+| vmrule.yaml | Алерты для VictoriaMetrics Operator |
+| vmrule-recording.yaml | Отдельный VMRule с группами k8s.rules.* для дашбордов |
+| rules.yaml | Те же алерты для обычного vmalert |
+| recording-rules.yaml | Те же recording rules для обычного vmalert |
+| dashboards/*.json | Три дашборда Grafana с исходными UID |
+
+Выберите один формат загрузки правил. Не дублируйте уже установленные правила и UID дашбордов. Проверьте namespace и ruleSelector у VMAlert, запись результатов recording rules и соответствие job в метриках. Дашборды сохраняют штатные фильтры Mixin. Переменная team в них не добавлена. Длительный ImagePullBackOff может вызвать и общий KubeContainerWaiting. При необходимости исключите его из профиля. Каталог generated/dashboards предназначен только для результатов сборки, его JSON обновляются при каждом запуске.
+
+## Проверка
+
+make test собирает текущий профиль с проверками имён и структуры дашбордов. Затем в .test/ независимо собирается эталонный профиль defaults.libsonnet. vmalert-tool проверяет все восемь алертов на синтетических данных, включая изоляцию namespace и кластеров, отсутствие и конфликт владельца, снятие OOM. Новые сценарии добавляйте в tests/. Изменения в config.libsonnet не меняют эталонные ожидания. Доставка в Alertmanager, доступность метрик и отображение в Grafana проверяются отдельно.

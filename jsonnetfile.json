@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "dependencies": [
+    {
+      "source": {
+        "git": {
+          "remote": "https://github.com/kubernetes-sigs/kubernetes-mixin.git",
+          "subdir": ""
+        }
+      },
+      "version": "version-1.6.0"
+    }
+  ],
+  "legacyImports": false
+}

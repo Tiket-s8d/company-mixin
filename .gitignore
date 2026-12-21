@@ -1,0 +1,7 @@
+/vendor/
+/.tools/
+/generated/
+/.test/
+.DS_Store
+
+/company-mixin.zip
