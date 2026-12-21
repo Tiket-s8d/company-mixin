@@ -6,6 +6,9 @@ function(upstream, c)
   assert std.length(std.set(names)) == std.length(names) : 'Duplicate dashboard filename';
   {
     [name]:
+      if name == 'service-dependencies.json' then
+        (import 'dependencies.libsonnet')(c.healthyValue)
+      else
       assert std.objectHas(available, name) : 'Unknown Kubernetes Mixin dashboard: ' + name;
       (import 'rows.libsonnet')(name, (import 'single-cluster.libsonnet').dashboard(available[name]))
     for name in names

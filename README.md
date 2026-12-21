@@ -39,6 +39,23 @@ make example FILE=oomkilled.jsonnet
 
 Для исключённого из основного профиля алерта пример берёт параметры из `defaults.libsonnet`. Отдельно доступен `make example FILE=pod.jsonnet` с тремя алертами, recording rules и дашбордом Pod.
 
+## Карта зависимостей сервисов
+
+Собрать только дашборд можно командой `make example FILE=dependencies`. В Grafana импортируйте `generated/examples/dependencies/service-dependencies.json` и выберите источник Prometheus, подключённый к VictoriaMetrics. Для карты используется MetricsQL. Сборка не требует дополнительных recording rules. В общей сборке файл находится в `generated/dashboards/`.
+
+Выберите один сервис в Service. Фильтры Type, Component и Severity влияют на граф, счётчики зависимостей, таблицу и историю. Up и Readiness берутся отдельно для выбранного сервиса. Одинаковые имена сервисов в разных окружениях будут объединены, поэтому используйте источник с подходящей областью данных.
+
+```promql
+service_component_health_status{service_name="X",component_type="database",component_name="postgresql",component_severity="major"} 1
+service_component_health_status{service_name="X",component_type="service",component_name="Y",component_severity="minor"} 0
+service_ready_status{service_name="X"} 1
+service_up_status{service_name="X"} 1
+```
+
+Для этих рядов X показывает Up и Ready. На графе две прямые связи — зелёная к database:postgresql и красная к Y. Важность major или minor показывается отдельно от доступности. Состояние Y отражает проверку со стороны X. Собственный Up сервиса Y может отличаться.
+
+По умолчанию 1 означает успех, 0 — отказ. Для обратной шкалы задайте `healthyValue: 0` в config.libsonnet. Для нескольких экземпляров берётся худшее значение по сочетанию четырёх меток. Счётчик Unavailable равен нулю, когда есть наблюдаемые зависимости и все они здоровы. При полном отсутствии рядов данных нет. Исчезновение отдельной серии само по себе не считается отказом.
+
 ## Где менять настройки
 
 Полный профиль лежит в defaults.libsonnet. Пользовательские изменения вносите в config.libsonnet. Пример замены всего списка на два алерта и один дашборд
@@ -85,7 +102,7 @@ make example FILE=oomkilled.jsonnet
 | vmrule-recording.yaml | Отдельный VMRule с группами k8s.rules.* для дашбордов |
 | rules.yaml | Те же алерты для обычного vmalert |
 | recording-rules.yaml | Те же recording rules для обычного vmalert |
-| dashboards/*.json | Три дашборда Grafana с исходными UID |
+| dashboards/*.json | Три дашборда Kubernetes и карта зависимостей сервисов |
 
 Выберите один формат загрузки правил. Не дублируйте уже установленные правила и UID дашбордов. Проверьте namespace и ruleSelector у VMAlert, запись результатов recording rules и соответствие job в метриках. Дашборды сохраняют штатные фильтры Mixin. Переменная team в них не добавлена. Длительный ImagePullBackOff может вызвать и общий KubeContainerWaiting. При необходимости исключите его из профиля. Каталог generated/dashboards предназначен только для результатов сборки, его JSON обновляются при каждом запуске.
 

@@ -5,6 +5,7 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
   ruleLabels: {},
   ownerLabel: 'label_owner',
   restartThreshold: 5,
+  healthyValue: 1,
   upstream: {
     kubeStateMetricsSelector: 'job="kube-state-metrics"',
     cadvisorSelector: 'job="kubelet", metrics_path="/metrics/cadvisor"',
@@ -22,6 +23,7 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
     KubeContainerImagePullFailed: rule('pod', 'warning', '5m'),
   },
   dashboards: [
+    'service-dependencies.json',
     'k8s-resources-namespace.json',
     'k8s-resources-workload.json',
     'k8s-resources-pod.json',
