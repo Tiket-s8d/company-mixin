@@ -7,7 +7,7 @@ function(upstream, c)
   {
     [name]:
       if name == 'service-dependencies.json' then
-        (import 'dependencies.libsonnet')(c.healthyValue)
+        (import 'dependencies.libsonnet')(c.healthyValue, c.serviceLabel)
       else
       assert std.objectHas(available, name) : 'Unknown Kubernetes Mixin dashboard: ' + name;
       (import 'rows.libsonnet')(name, (import 'single-cluster.libsonnet').dashboard(available[name]))

@@ -1,38 +1,78 @@
 // Exercise actual dashboard queries with the Grafana variables resolved.
-local dashboard = (import '../lib/dependencies.libsonnet')(1);
-local query(id, severity='.*', service='X') =
-  local panel = [p for p in dashboard.panels if p.id == id][0];
+local build = import '../lib/dependencies.libsonnet';
+local dashboard = build(1);
+local panel(board, id) = [p for p in board.panels if p.id == id][0];
+local timeline = panel(dashboard, 11);
+assert timeline.type == 'state-timeline' && !timeline.fieldConfig.defaults.custom.spanNulls;
+assert [t.refId for t in timeline.targets] == ['A', 'B', 'C'];
+assert std.all([t.range && !t.instant && t.format == 'time_series' for t in timeline.targets]);
+assert [t.legendFormat for t in timeline.targets] == [
+  'Service Up', 'Service Ready', '{{component_severity}} · {{component_type}} / {{component_name}}',
+];
+local query(id, severity='.*', service='X', target=0, board=dashboard) =
   std.foldl(function(q, v) std.strReplace(q, '${' + v[0] + ':regex}', v[1]), [
     ['service_name', service], ['component_type', '.*'],
     ['component_name', '.*'], ['component_severity', severity],
-  ], panel.targets[0].expr);
-local check(expr, samples) = { expr: expr, eval_time: '1m', exp_samples: samples };
+  ], panel(board, id).targets[target].expr);
+local check(expr, samples, time='1m') = { expr: expr, eval_time: time, exp_samples: samples };
 local sample(value, labels='{}') = { labels: labels, value: value };
+local service(value) = [sample(value, '{service_name="X"}')];
 local db = 'service_name="X",component_type="database",component_name="postgresql",component_severity="major"';
 local api = 'service_name="X",component_type="service",component_name="Y",component_severity="minor"';
 local metric = 'service_component_health_status';
-local table = [sample(1, '{' + db + '}'), sample(0, '{' + api + '}')];
+local dependencies(y) = [sample(2, '{' + db + '}'), sample(y, '{' + api + '}')];
+local graph(y, color, text) = [
+  sample(2, '{' + db + ',source="X",target="database:postgresql",id="X|database:postgresql|major",color="#299c46",mainstat="Healthy",secondarystat="major"}'),
+  sample(y, '{' + api + ',source="X",target="Y",id="X|Y|minor",color="' + color + '",mainstat="' + text + '",secondarystat="minor"}'),
+];
 {
   interval: '1m',
   input_series: [
-    { series: metric + '{' + db + '}', values: '1x2' },
-    { series: metric + '{' + api + '}', values: '0x2' },
-    { series: metric + '{' + api + ',instance="replica"}', values: '1x2' },
-    { series: 'service_ready_status{service_name="X"}', values: '1x2' },
-    { series: 'service_up_status{service_name="X"}', values: '1x2' },
+    { series: metric + '{' + db + '}', values: '1x4' },
+    { series: metric + '{' + api + ',instance="a"}', values: '1 0 0 1 1' },
+    { series: metric + '{' + api + ',instance="b"}', values: '1 1 0 1 1' },
+    { series: 'service_ready_status{service_name="X",instance="a"}', values: '1 1 0 0 1' },
+    { series: 'service_ready_status{service_name="X",instance="b"}', values: '1 1 1 0 1' },
+    { series: 'service_up_status{service_name="X",instance="a"}', values: '1 1 1 0 1' },
+    { series: 'service_up_status{service_name="X",instance="b"}', values: '1x4' },
+    { series: 'service_up_status{service="legacy"}', values: '1x4' },
+    { series: 'service_ready_status{service_name="invalid"}', values: '7x4' },
   ],
   metricsql_expr_test: [
-    check(query(2), [sample(1)]),
-    check(query(3), [sample(1)]),
+    check(query(2), service(2)),
+    check(query(3), service(2)),
+    check(query(3), service(1), '2m'),
+    check(query(3), service(0), '3m'),
     check(query(4), [sample(2)]),
-    check(query(5), [sample(1)]),
+    check(query(12), [sample(1)]),
+    check(query(5), [sample(0)]),
+    check(query(12), [sample(0)], '2m'),
+    check(query(5), [sample(1)], '2m'),
     check(query(5, 'major'), [sample(0)]),
     check(query(5, service='absent'), []),
-    check(query(9), table),
-    check(query(11), table),
-    check(query(7), [
-      sample(1, '{' + db + ',source="X",target="database:postgresql",id="X|database:postgresql|major",color="#299c46",mainstat="Healthy",secondarystat="major"}'),
-      sample(0, '{' + api + ',source="X",target="Y",id="X|Y|minor",color="#e02f44",mainstat="Unavailable",secondarystat="minor"}'),
+    check(query(9), [
+      sample(2, '{' + db + ',ok="1",total="1",reporting="1/1"}'),
+      sample(1, '{' + api + ',ok="1",total="2",reporting="1/2"}'),
     ]),
+    check(query(7), graph(1, '#ff780a', 'Partial')),
+    check(query(7), graph(0, '#e02f44', 'Unavailable'), '2m'),
+    check(query(7), graph(2, '#299c46', 'Healthy'), '3m'),
+    check(query(11, target=0), service(1), '3m'),
+    check(query(11, target=1), service(1), '2m'),
+    check(query(11, target=1), service(0), '3m'),
+    check(query(11, target=1), service(2), '4m'),
+    check(query(11, target=2), dependencies(2), '0m'),
+    check(query(11, target=2), dependencies(1)),
+    check(query(11, target=2), dependencies(0), '2m'),
+    check(query(11, target=2), dependencies(2), '3m'),
+    check(query(11, 'major', target=2), [sample(2, '{' + db + '}')]),
+    check(query(11, 'none', target=2), []),
+    check(query(11, 'none', target=0), service(2)),
+    check(query(11, 'none', target=1), service(2)),
+    check(query(11, service='invalid', target=1), []),
+    check(query(11, service='absent', target=0), []),
+    check(query(11, target=1, board=build(0)), service(2), '3m'),
+    check(query(11, target=2, board=build(0)), [sample(0, '{' + db + '}'), sample(1, '{' + api + '}')]),
+    check(query(11, service='legacy', board=build(1, 'service')), [sample(2, '{service="legacy"}')]),
   ],
 }

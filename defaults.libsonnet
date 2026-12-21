@@ -6,6 +6,7 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
   ownerLabel: 'label_owner',
   restartThreshold: 5,
   healthyValue: 1,
+  serviceLabel: 'service_name',
   upstream: {
     kubeStateMetricsSelector: 'job="kube-state-metrics"',
     cadvisorSelector: 'job="kubelet", metrics_path="/metrics/cadvisor"',
