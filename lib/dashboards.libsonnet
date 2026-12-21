@@ -7,6 +7,6 @@ function(upstream, c)
   {
     [name]:
       assert std.objectHas(available, name) : 'Unknown Kubernetes Mixin dashboard: ' + name;
-      (import 'single-cluster.libsonnet').dashboard(available[name])
+      (import 'rows.libsonnet')(name, (import 'single-cluster.libsonnet').dashboard(available[name]))
     for name in names
   }
