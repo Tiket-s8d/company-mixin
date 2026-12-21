@@ -3,6 +3,7 @@ function(healthy, serviceLabel='service_name')
   assert healthy == 0 || healthy == 1 : 'healthyValue must be 0 or 1';
   assert std.member(['service_name', 'service'], serviceLabel) : 'Expected service_name or service';
   local ds = { type: 'prometheus', uid: '$datasource' };
+  local pods = (import 'service-pods.libsonnet')(ds, 19);
   local metric = 'service_component_health_status';
   // Service is a single literal, including the namespace suffix. Let the
   // Prometheus datasource escape multi-value filters for the query string.
@@ -102,7 +103,7 @@ function(healthy, serviceLabel='service_name')
       variable('component_type', 'Type', select(0)),
       variable('component_name', 'Component', select(1)),
       variable('component_severity', 'Severity', select(2)),
-    ] },
+    ] + pods.variables },
     panels: [
       row(1, 'Service · $service_name', 0),
       stat(2, 'Up', 0, 4, up, mappings('Up', 'Down')),
@@ -127,13 +128,14 @@ function(healthy, serviceLabel='service_name')
           tooltip: { mode: 'multi', sort: 'none' },
         },
       },
-      row(6, 'Dependency map', 19),
-      panel(7, 'nodeGraph', 'Direct dependencies · $service_name', position(0, 20, 24, 13), edges) {
+    ] + pods.panels + [
+      row(6, 'Dependency map', 37),
+      panel(7, 'nodeGraph', 'Direct dependencies · $service_name', position(0, 38, 24, 13), edges) {
         description: 'Green = healthy, orange = partial, red = unavailable. Hover over a link for severity.',
         options: {},
       },
-      row(8, 'Current status', 33),
-      panel(9, 'table', 'Components', position(0, 34, 24, 8), details) {
+      row(8, 'Current status', 51),
+      panel(9, 'table', 'Components', position(0, 52, 24, 8), details) {
         description: 'Healthy / reporting counts binary samples, assuming one series per instance.',
         transformations: [{ id: 'organize', options: {
           excludeByName: { Time: true, ok: true, total: true, [serviceLabel]: true },

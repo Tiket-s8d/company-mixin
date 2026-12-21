@@ -69,6 +69,18 @@ service_up_status{service_name="X"} 1
 
 Расчёт опирается на поступившие ряды. Доля соответствует числу реплик, если каждая публикует один отдельный ряд на проверку. Пропавшие ряды не считаются отказом, а по единственной двоичной серии частичную деградацию определить нельзя.
 
+### Kubernetes Pods
+
+Под общей шкалой находится сворачиваемый блок для Pod выбранного сервиса. Значение Service должно иметь вид `<имя workload>.<namespace>`, например `payment-api.online`. Разделитель — последняя точка. Для Deployment связь определяется по владельцам Pod → ReplicaSet → Deployment, для StatefulSet — по прямому владельцу. Во время rollout видны обе версии Deployment. Фильтры зависимостей на этот блок не влияют.
+
+| Панель | Что показывает |
+|---|---|
+| Pod health | История каждого Pod. Для фазы Running отдельно проверяется Ready. При удалении приоритет получает Terminating. |
+| Current Pods | Текущий статус, нода и число рестартов контейнеров за последние 15 минут. У Pod без назначенной ноды поле Node пустое. |
+| Container issues · now | Причина текущего ожидания или завершения контейнера, кроме Completed. После восстановления строка исчезает. |
+
+Нужны метрики kube-state-metrics в том же источнике данных. При пустом блоке проверьте `kube_pod_owner`, для Deployment также `kube_replicaset_owner`, затем `kube_pod_status_phase` и `kube_pod_status_ready`. За дополнительные поля отвечают `kube_pod_info`, `kube_pod_deletion_timestamp`, `kube_pod_container_status_restarts_total`, `kube_pod_container_status_waiting_reason` и `kube_pod_container_status_terminated_reason`. При отсутствии метрик причин пустая таблица не подтверждает отсутствие проблем. Имена без namespace не используются для поиска Pod.
+
 ## Где менять настройки
 
 Полный профиль лежит в defaults.libsonnet. Пользовательские изменения вносите в config.libsonnet. Пример замены всего списка на два алерта и один дашборд
