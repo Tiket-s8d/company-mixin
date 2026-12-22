@@ -3,11 +3,16 @@ function(healthy, serviceLabel='service_name')
   assert healthy == 0 || healthy == 1 : 'healthyValue must be 0 or 1';
   assert std.member(['service_name', 'service'], serviceLabel) : 'Expected service_name or service';
   local uid = 'company-service-dependencies';
+  local tableId = 9;
+  local dashboardUrl = '/d/' + uid + '/services-dependencies?';
+  local context = '&${datasource:queryparam}&from=${__from}&to=${__to}';
   local ds = { type: 'prometheus', uid: '$datasource' };
   local http = (import 'service-http.libsonnet')(ds, 19);
   local client = (import 'service-http-client.libsonnet')(ds, http.nextY);
   local pods = (import 'service-pods.libsonnet')(ds, client.nextY);
   local metric = 'service_component_health_status';
+  local catalog = '{__name__=~"service_component_health_status|service_up_status|service_ready_status", ' + serviceLabel + '!=""}';
+  local matchServices = import 'service-matches.libsonnet';
   // Service is a single literal, including the namespace suffix. Let the
   // Prometheus datasource escape multi-value filters for the query string.
   local service = serviceLabel + '="$service_name"';
@@ -43,17 +48,23 @@ function(healthy, serviceLabel='service_name')
   ||| % { expr: expr, service: serviceLabel };
   // Only carry the incident window and datasource. The destination has its
   // own component filters and derives its pod variables from service_name.
-  local openService(field, value='__value.raw') = {
+  local openService(field, value='__value.raw', component=null) = {
     matcher: field,
     properties: [{ id: 'links', value: [{
       title: 'Open service ${' + value + '}',
-      url: '/d/' + uid + '/services-dependencies?var-service_name=${' + value + ':percentencode}' +
-           '&${datasource:queryparam}&from=${__from}&to=${__to}',
+      url: dashboardUrl + 'var-service_name=${' + value + ':percentencode}' + context,
       targetBlank: true,
-    }] }],
+    }] + (if component == null then [] else [{
+      // Reference the service field here too, so absent fields suppress both
+      // menu items on the caller, databases and other non-service nodes.
+      title: 'Find matching services · ${' + value + '}',
+      url: dashboardUrl + 'viewPanel=' + tableId + '&var-service_name=${service_name:percentencode}' +
+           '&var-component_type=service&var-component_name=${' + component + ':percentencode}' + context,
+      targetBlank: true,
+    }]) }],
   };
   // count_values attaches each count as a label to a single series of value 1.
-  local details = components(withService(|||
+  local details = components(|||
     label_join(
       states
       * on (%(keys)s) group_left(ok)
@@ -62,7 +73,7 @@ function(healthy, serviceLabel='service_name')
         count_values by (%(keys)s) ("total", count by (%(keys)s) (passing)),
       "reporting", "/", "ok", "total"
     )
-  ||| % { keys: keys }));
+  ||| % { keys: keys });
   local targets = |||
     label_replace(label_join(states, "target", ":", "component_type", "component_name"),
                   "target", "$1", "target", "^service:(.+)$")
@@ -133,7 +144,7 @@ function(healthy, serviceLabel='service_name')
     time: { from: 'now-6h', to: 'now' }, refresh: '30s',
     templating: { list: [
       { type: 'datasource', name: 'datasource', label: 'Data source', query: 'prometheus' },
-      variable('service_name', 'Service', '{__name__=~"service_component_health_status|service_up_status|service_ready_status"}', false, serviceLabel),
+      variable('service_name', 'Service', catalog, false, serviceLabel),
       variable('component_type', 'Type', select(0)),
       variable('component_name', 'Component', select(1)),
       variable('component_severity', 'Severity', select(2)),
@@ -148,7 +159,7 @@ function(healthy, serviceLabel='service_name')
       row(10, 'Service & dependency health', 5),
       {
         id: 11, type: 'state-timeline', title: 'Health history · $service_name',
-        description: 'Click a service dependency to open its dashboard. Green means all instances are healthy, orange means some, red means none. Gaps indicate missing data.',
+        description: 'Click a service to open it by name or find matching services. Green means all instances are healthy, orange means some, red means none. Gaps indicate missing data.',
         datasource: ds, gridPos: position(0, 6, 24, 13),
         targets: [
           history('A', up, 'Service Up'),
@@ -157,7 +168,7 @@ function(healthy, serviceLabel='service_name')
         ],
         fieldConfig: {
           defaults: { mappings: mappings(), custom: { spanNulls: false } },
-          overrides: [openService({ id: 'byRegexp', options: '^.* · service / .+$' }, '__field.labels.open_service')],
+          overrides: [openService({ id: 'byRegexp', options: '^.* · service / .+$' }, '__field.labels.open_service', '__field.labels.component_name')],
         },
         options: {
           mergeValues: true, showValue: 'auto', rowHeight: 0.9,
@@ -168,7 +179,7 @@ function(healthy, serviceLabel='service_name')
     ] + http.panels + client.panels + pods.panels + [
       row(6, 'Dependency map', pods.nextY),
       panel(7, 'nodeGraph', 'Direct dependencies · $service_name', position(0, pods.nextY + 1, 24, 13), edges) {
-        description: 'Click a service node and choose Open service. Hover over a link for severity. Green means healthy, orange partial, red unavailable.',
+        description: 'Click a service node to open it by name or find matching services. Hover over a link for severity. Green means healthy, orange partial, red unavailable.',
         targets+: [{ datasource: ds, refId: 'nodes', expr: nodes, instant: true, range: false, format: 'table' }],
         transformations: [
           // The Prometheus table may fill missing labels with ''. Leave the
@@ -177,12 +188,12 @@ function(healthy, serviceLabel='service_name')
           // Avoid displaying the grouping value (1) inside every node.
           { id: 'filterFieldsByName', options: { exclude: { pattern: '^Value.*$' } } },
         ],
-        fieldConfig: { defaults: {}, overrides: [openService({ id: 'byName', options: 'destination' })] },
+        fieldConfig: { defaults: {}, overrides: [openService({ id: 'byName', options: 'destination' }, component='__data.fields["id"]')] },
         options: {},
       },
       row(8, 'Current status', pods.nextY + 14),
-      panel(9, 'table', 'Components', position(0, pods.nextY + 15, 24, 8), details) {
-        description: 'Healthy / reporting counts binary samples, assuming one series per instance.',
+      panel(tableId, 'table', 'Components', position(0, pods.nextY + 15, 24, 10), matchServices(details, serviceLabel, catalog, keys)) {
+        description: 'Each matching service gets a separate link. Health and Healthy / reporting describe the same dependency check on the caller for all its matches. A blank link means no candidate was found.',
         transformations: [{ id: 'organize', options: {
           excludeByName: { Time: true, ok: true, total: true, [serviceLabel]: true },
           indexByName: { component_type: 0, component_name: 1, component_severity: 2, Value: 3, reporting: 4, open_service: 5 },

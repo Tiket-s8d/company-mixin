@@ -13,28 +13,33 @@ local map = panel(dashboard, 7);
 local table = panel(dashboard, 9);
 assert [t.refId for t in map.targets] == ['edges', 'nodes'];
 assert std.all([t.instant && !t.range && t.format == 'table' for t in map.targets]);
-local linkFor(p, matcher) =
+local linksFor(p, matcher) =
   local links = [prop.value for o in p.fieldConfig.overrides if o.matcher == matcher
                  for prop in o.properties if prop.id == 'links'];
-  assert std.length(links) == 1 && std.length(links[0]) == 1;
-  links[0][0];
+  assert std.length(links) == 1;
+  links[0];
 local extract = map.transformations[0];
 assert extract.id == 'extractFields' && extract.options.source == 'open_service';
 assert extract.options.format == 'regexp' && extract.options.regExp == '/^(?<destination>.+)$/';
-local nodeLink = linkFor(map, { id: 'byName', options: 'destination' });
-local tableLink = linkFor(table, { id: 'byName', options: table.transformations[0].options.renameByName.open_service });
-local historyLink = linkFor(timeline, { id: 'byRegexp', options: '^.* · service / .+$' });
-assert nodeLink == tableLink && nodeLink.targetBlank && historyLink.targetBlank;
-assert nodeLink.url == '/d/' + dashboard.uid + '/services-dependencies?var-service_name=${__value.raw:percentencode}' +
-                       '&${datasource:queryparam}&from=${__from}&to=${__to}';
-assert historyLink.url == std.strReplace(nodeLink.url, '__value.raw', '__field.labels.open_service');
+local nodes = linksFor(map, { id: 'byName', options: 'destination' });
+local matches = linksFor(table, { id: 'byName', options: table.transformations[0].options.renameByName.open_service });
+local history = linksFor(timeline, { id: 'byRegexp', options: '^.* · service / .+$' });
+assert std.length(nodes) == 2 && std.length(history) == 2 && matches == [nodes[0]];
+assert std.all([l.targetBlank for l in nodes + history]);
+local url = '/d/' + dashboard.uid + '/services-dependencies?';
+local context = '&${datasource:queryparam}&from=${__from}&to=${__to}';
+assert nodes[0].url == url + 'var-service_name=${__value.raw:percentencode}' + context;
+assert history[0].url == std.strReplace(nodes[0].url, '__value.raw', '__field.labels.open_service');
+assert nodes[1].url == url + 'viewPanel=' + table.id + '&var-service_name=${service_name:percentencode}' +
+                       '&var-component_type=service&var-component_name=${__data.fields["id"]:percentencode}' + context;
+assert history[1].url == std.strReplace(nodes[1].url, '__data.fields["id"]', '__field.labels.component_name');
 local interpolate(expr, service, severity, component='.*') =
   std.foldl(function(q, v) std.strReplace(q, '$' + v[0], v[1]), [
     ['service_name', service], ['component_type', '.*'],
     ['component_name', component], ['component_severity', severity],
   ], expr);
-local query(id, severity='.*', service='X', target=0, board=dashboard) =
-  interpolate(panel(board, id).targets[target].expr, service, severity);
+local query(id, severity='.*', service='X', target=0, board=dashboard, component='.*') =
+  interpolate(panel(board, id).targets[target].expr, service, severity, component);
 // Test the actual selector sent as match[] by each chained label_values query.
 local variable(board, name) = [v for v in board.templating.list if v.name == name][0];
 local dotted = 'service_X.namespace_service';
@@ -62,6 +67,25 @@ local graph(y, color, text) = [
   sample(2, '{' + db + ',source="X",target="database:postgresql",id="X|database:postgresql|major",color="#299c46",mainstat="Healthy",secondarystat="major"}'),
   sample(y, '{' + api + ',source="X",target="Y",id="X|Y|minor",color="' + color + '",mainstat="' + text + '",secondarystat="minor"}'),
 ];
+// A destination can be down, duplicated across metrics, or present only
+// as a caller. None of these may change the caller's health or its counts.
+local dep(name, kind='service', label='service_name') =
+  '%s="portal.shop",component_type="%s",component_name="%s",component_severity="major"' % [label, kind, name];
+local health(labels, value=1) = { series: metric + '{' + labels + '}', values: '%dx4' % value };
+local typo = dep('MessaginService');
+local scoped = dep('Messaging_Service.billing');
+local missing = dep('NoSuchService');
+local dbOnly = dep('MessaginService', 'database');
+local legacy = dep('AuthService', label='service');
+local row(labels, dest='', value=2, ok=1, total=1) =
+  sample(value, '{' + labels + ',ok="%d",total="%d",reporting="%d/%d"' % [ok, total, ok, total] +
+                (if dest == '' then '' else ',open_service="' + dest + '"') + '}');
+local suggestions = [
+  row(typo, 'messaging-service', 1, 1, 2),
+  row(typo, 'messaging-service.shop', 1, 1, 2),
+  row(typo, 'messaging-service.billing', 1, 1, 2),
+  row(typo, 'Messaging_API', 1, 1, 2),
+];
 {
   interval: '1m',
   input_series: [
@@ -83,6 +107,22 @@ local graph(y, color, text) = [
     { series: metric + '{' + std.strReplace(dottedLabels, dotted, 'service_X.other') + '}', values: '0x4' },
     { series: 'service_ready_status{service_name="' + dotted + '"}', values: '1x4' },
     { series: 'service_up_status{service="' + dotted + '"}', values: '1x4' },
+    health(typo + ',instance="a"', 0),
+    health(typo + ',instance="b"'),
+    health(scoped),
+    health(missing, 0),
+    health(dbOnly),
+    health(legacy),
+    { series: 'service_up_status{service_name="messaging-service"}', values: '1x4' },
+    { series: 'service_up_status{service_name="messaging-service.shop",instance="a"}', values: '0x4' },
+    { series: 'service_up_status{service_name="messaging-service.shop",instance="b"}', values: '1x4' },
+    { series: 'service_ready_status{service_name="messaging-service.shop"}', values: '1x4' },
+    { series: 'service_ready_status{service_name="messaging-service.billing"}', values: '0x4' },
+    health('service_name="Messaging_API",component_type="database",component_name="db"'),
+    { series: 'service_up_status{service_name="message-queue.shop"}', values: '1x4' },
+    { series: 'service_up_status{service_name="other-messaging.shop"}', values: '1x4' },
+    { series: 'service_up_status{service="auth-api.admin"}', values: '1x4' },
+    { series: 'service_up_status{service="auth-service.admin"}', values: '1x4' },
   ],
   metricsql_expr_test: [
     check('count(' + selector('component_type') + ')', [sample(1)]),
@@ -107,6 +147,16 @@ local graph(y, color, text) = [
       sample(2, '{' + db + ',ok="1",total="1",reporting="1/1"}'),
       sample(1, '{' + api + ',ok="1",total="2",reporting="1/2",open_service="Y"}'),
     ]),
+    check(query(9, service='portal.shop'), suggestions + [
+      row(scoped, 'messaging-service.billing'), row(missing, value=0, ok=0), row(dbOnly),
+    ]),
+    check(query(9, service='portal.shop', component='MessaginService'), suggestions + [row(dbOnly)]),
+    check(query(9, service='portal.shop', severity='minor'), []),
+    check(query(9, service='portal.shop', board=build(1, 'service')), [
+      row(legacy, 'auth-api.admin'), row(legacy, 'auth-service.admin'),
+    ]),
+    check(query(4, service='portal.shop'), [sample(4)]),
+    check(query(12, service='portal.shop'), [sample(1)]),
     check(query(7), graph(1, '#ff780a', 'Partial')),
     check(query(7), graph(0, '#e02f44', 'Unavailable'), '2m'),
     check(query(7), graph(2, '#299c46', 'Healthy'), '3m'),
