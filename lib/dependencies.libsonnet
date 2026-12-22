@@ -1,10 +1,8 @@
 // Classic Grafana dashboard with a Prometheus datasource backed by VictoriaMetrics.
 function(healthy, serviceLabel='service_name')
-  assert healthy == 0 || healthy == 1 : 'healthyValue must be 0 or 1';
-  assert std.member(['service_name', 'service'], serviceLabel) : 'Expected service_name or service';
-  local uid = 'company-service-dependencies';
+  local health = (import 'service-health.libsonnet')(healthy, serviceLabel);
   local tableId = 9;
-  local dashboardUrl = '/d/' + uid + '/services-dependencies?';
+  local dashboardUrl = health.path + '?';
   local context = '&${datasource:queryparam}&from=${__from}&to=${__to}';
   local ds = { type: 'prometheus', uid: '$datasource' };
   local http = (import 'service-http.libsonnet')(ds, 19);
@@ -22,17 +20,8 @@ function(healthy, serviceLabel='service_name')
     'component_severity=~"$component_severity"',
   ];
   local select(n) = metric + '{' + std.join(', ', [service] + filters[:n]) + '}';
-  // On binary gauges min + max gives 0 for none, 1 for some, 2 for all.
-  // Exclude non-binary samples and never substitute a zero for an absent series.
-  local keys = serviceLabel + ', component_type, component_name, component_severity';
-  local states(selector, labels, expr='states') = |||
-    WITH (
-      raw = %(selector)s,
-      passing = ((raw == 0 or raw == 1) == bool %(healthy)d),
-      states = min by (%(keys)s) (passing) + max by (%(keys)s) (passing)
-    )
-    %(expr)s
-  ||| % { selector: selector, healthy: healthy, keys: labels, expr: expr };
+  local keys = health.componentKeys;
+  local states = health.states;
   local components(expr='states') = states(select(3), keys, expr);
   local up = states('service_up_status{' + service + '}', serviceLabel);
   local ready = states('service_ready_status{' + service + '}', serviceLabel);
@@ -138,7 +127,7 @@ function(healthy, serviceLabel='service_name')
       } },
     };
   {
-    uid: uid,
+    uid: health.uid,
     title: 'Services / Dependencies',
     schemaVersion: 39, tags: ['services', 'dependencies'], editable: true,
     time: { from: 'now-6h', to: 'now' }, refresh: '30s',

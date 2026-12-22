@@ -36,8 +36,44 @@ make example FILE=oomkilled.jsonnet
 | `oomkilled.jsonnet` | KubeContainerOOMKilled |
 | `frequent-restarts.jsonnet` | KubeContainerFrequentRestarts |
 | `image-pull-failed.jsonnet` | KubeContainerImagePullFailed |
+| `service-down.jsonnet` | ServiceDown |
+| `service-not-ready.jsonnet` | ServiceNotReady |
+| `service-partially-ready.jsonnet` | ServicePartiallyReady |
+| `service-metrics-missing.jsonnet` | ServiceMetricsMissing |
+| `service-major-dependency-down.jsonnet` | ServiceMajorDependencyDown |
+| `service-minor-dependency-down.jsonnet` | ServiceMinorDependencyDown |
+| `service-dependency-degraded.jsonnet` | ServiceDependencyDegraded |
 
 Для исключённого из основного профиля алерта пример берёт параметры из `defaults.libsonnet`. Отдельно доступен `make example FILE=pod.jsonnet` с тремя алертами, recording rules и дашбордом Pod.
+
+## Алерты Service Health и Dependencies
+
+Все семь правил включены в `make generate`. Каждое правило проверяет все сервисы с непустой меткой `service_name` в источнике vmalert. Например, для проверки одного правила выполните `make example FILE=service-major-dependency-down`. Файлы появятся в `generated/examples/service-major-dependency-down/`.
+
+| Алерт | Условие для экземпляров, приславших данные | Severity | for |
+|---|---|---|---|
+| ServiceDown | Ни один экземпляр не сообщает об успешном Up | critical | 2m |
+| ServiceNotReady | Ни один экземпляр не готов | critical | 3m |
+| ServicePartiallyReady | Часть экземпляров готова, остальные нет | warning | 5m |
+| ServiceMetricsMissing | У активного workload пропала ранее наблюдаемая метрика Up или Ready | warning | 5m |
+| ServiceMajorDependencyDown | Проверка зависимости `major` не проходит ни у одного экземпляра | critical | 3m |
+| ServiceMinorDependencyDown | Проверка зависимости `minor` не проходит ни у одного экземпляра | warning | 10m |
+| ServiceDependencyDegraded | Проверка одной зависимости проходит только у части экземпляров | warning | 5m |
+
+У дашборда и алертов общий расчёт в `lib/service-health.libsonnet`. Значения `serviceLabel` и `healthyValue` применяются к обоим. Учитываются только 0 и 1. При полном отказе в описании видно число ответивших экземпляров, например `0/5`, при частичном — процент успешных проверок. Отсутствие данных само по себе не вызывает ServiceDown. Up и Ready проверяются независимо, поэтому ServiceDown и ServiceNotReady могут сработать одновременно.
+
+Правила зависимостей сохраняют точные метки вызывающего сервиса, `component_type`, `component_name` и `component_severity`. Они показывают результат проверки со стороны вызывающего сервиса. Поиск похожих имён в Grafana не влияет на алерты.
+
+**ServiceMetricsMissing** проверяет `service_up_status` и `service_ready_status` по отдельности. Метка `missing_metric` указывает пропавшую метрику. Для каждой из них требуется хотя бы один образец за `serviceMetricsLookback` (по умолчанию 24 часа) и Deployment или StatefulSet с именем `<workload>.<namespace>` в метке сервиса и желаемым числом реплик больше нуля. Используются `kube_deployment_spec_replicas` и `kube_statefulset_replicas`. Таймер `for` начинается, когда VictoriaMetrics перестаёт возвращать все ряды этой метрики для сервиса. Если окно истории истекло или пропали данные о желаемых репликах, правило перестаёт видеть сервис. Сервисы без namespace и ещё ни разу не поступавшие метрики в эту проверку не входят.
+
+Укажите адрес своей Grafana в `config.libsonnet`, чтобы получить полную ссылку в аннотации `dashboard_url`. По умолчанию путь относительный. Пример настройки адреса и задержки одного правила
+
+```jsonnet
+(import 'defaults.libsonnet') {
+  grafanaUrl: 'https://grafana.example.com',
+  alerts+: { ServiceDown+: { 'for': '3m' } },
+}
+```
 
 ## Состояние сервиса и зависимостей
 
@@ -150,7 +186,7 @@ Throttling требует `container_cpu_cfs_throttled_periods_total` и `contai
 
 Для точечной настройки используйте `alerts+: { KubePodCrashLooping+: { 'for': '10m' } }`. Если меняете время ожидания, проверьте текст исходных аннотаций на упоминание прежнего времени. В upstream можно менять селекторы job. Профиль рассчитан на один кластер на источник данных. Сопоставление идёт по namespace и pod либо deployment. При общих данных нескольких кластеров одноимённые объекты могут смешиваться. Префикс cluster: в именах recording rules сохранён для совместимости с Grafana.
 
-## Профиль по умолчанию
+## Алерты Kubernetes по умолчанию
 
 | Правило | Условие | for |
 |---|---|---|
@@ -163,9 +199,11 @@ Throttling требует `container_cpu_cfs_throttled_periods_total` и `contai
 | KubeContainerFrequentRestarts | Не менее restartThreshold рестартов за 15 минут | 1m |
 | KubeContainerImagePullFailed | ErrImagePull или ImagePullBackOff | 5m |
 
-Первые пять выражений импортируются. Последние три находятся в lib/alerts.libsonnet. Чтобы добавить правило, выберите его по точному имени в alerts и укажите scope. Для своего выражения сначала добавьте объект в custom. Поддерживаются pod и deployment. Результат выражения должен сохранять ключи сопоставления. Не включайте одновременно upstream join_labels и локальное обогащение для тех же меток.
+Первые пять выражений импортируются. Последние три находятся в `lib/alerts.libsonnet`. Для нового правила Kubernetes добавьте объект в `custom` и укажите в `alerts` его имя и `scope` со значением `pod` или `deployment`. Прикладные правила определены в `lib/service-alerts.libsonnet` и используют `scope: 'service'`. Результат выражения должен сохранять ключи сопоставления. Не включайте одновременно upstream join_labels и локальное обогащение для тех же меток.
 
 ## Кому отправлять
+
+Для `scope: 'service'` команда определяется по полному имени вызывающего сервиса `<workload>.<namespace>`. Учитываются `ownerLabel` из `kube_deployment_labels`, `kube_statefulset_labels` и метки Pod этого workload через `kube_pod_labels`, `kube_pod_owner` и `kube_replicaset_owner`. Если единственного владельца установить нельзя, алерт получает `team="unassigned"`. При отказе зависимости команда берётся у вызывающего сервиса.
 
 Проверьте в VMUI `kube_pod_labels{label_owner!=""}` и `kube_deployment_labels{label_owner!=""}`. ownerLabel означает имя метки в VictoriaMetrics. Для Kubernetes label owner обычно требуется включить owner в allowlist kube-state-metrics для соответствующего вида объекта. Метка Pod не переносится на Deployment. Если владелец есть только на Pod, для Deployment будет team="unassigned". При конфликтующих владельцах действует тот же резервный маршрут. Настройте получателя для unassigned в Alertmanager отдельно. Сборка не меняет маршрутизацию.
 
@@ -195,4 +233,4 @@ Throttling требует `container_cpu_cfs_throttled_periods_total` и `contai
 
 ## Проверка
 
-make test собирает текущий профиль с проверками имён и структуры дашбордов. Затем в .test/ независимо собирается эталонный профиль defaults.libsonnet. vmalert-tool проверяет все восемь алертов на синтетических данных, включая изоляцию namespace и случай, когда cluster есть только у счётчика OOM, отсутствие и конфликт владельца, снятие OOM. Новые сценарии добавляйте в tests/. Изменения в config.libsonnet не меняют эталонные ожидания. Доставка в Alertmanager, доступность метрик и отображение в Grafana проверяются отдельно.
+`make test` собирает текущий профиль с проверками имён и структуры дашбордов. Затем в `.test/` независимо собирается эталонный профиль `defaults.libsonnet`. vmalert-tool проверяет все 15 алертов на синтетических данных, включая полную и частичную деградацию, восстановление, исчезновение метрик, изоляцию namespace и конфликт владельцев. Новые сценарии добавляйте в `tests/`. Изменения в `config.libsonnet` не меняют эталонные ожидания. Доставка в Alertmanager, доступность метрик и отображение в Grafana проверяются отдельно.

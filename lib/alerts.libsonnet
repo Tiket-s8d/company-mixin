@@ -28,7 +28,8 @@ function(upstream, c)
       '> 0'
     ),
   ];
-  local available = custom + [
+  local application = (import 'service-alerts.libsonnet')(c);
+  local available = custom + application + [
     r
     for g in upstream.prometheusAlerts.groups
     for r in g.rules
@@ -39,8 +40,10 @@ function(upstream, c)
     assert std.length(matches) == 1 : 'Expected exactly one rule for ' + name;
     local rule = matches[0];
     local options = c.alerts[name];
+    assert (options.scope == 'service') == std.member([a.alert for a in application], name)
+           : 'Incorrect scope for ' + name;
     rule {
-      expr: withTeam((import 'single-cluster.libsonnet').expr(rule.expr), options.scope, c.ownerLabel),
+      expr: withTeam((import 'single-cluster.libsonnet').expr(rule.expr), options.scope, c.ownerLabel, c.serviceLabel),
       'for': options['for'],
       labels+: { severity: options.severity },
     };

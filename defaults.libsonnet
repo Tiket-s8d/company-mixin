@@ -7,6 +7,8 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
   restartThreshold: 5,
   healthyValue: 1,
   serviceLabel: 'service_name',
+  grafanaUrl: '',
+  serviceMetricsLookback: '24h',
   upstream: {
     kubeStateMetricsSelector: 'job="kube-state-metrics"',
     cadvisorSelector: 'job="kubelet", metrics_path="/metrics/cadvisor"',
@@ -22,6 +24,14 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
     KubeContainerOOMKilled: rule('pod', 'critical', '0m'),
     KubeContainerFrequentRestarts: rule('pod', 'warning', '1m'),
     KubeContainerImagePullFailed: rule('pod', 'warning', '5m'),
+
+    ServiceDown: rule('service', 'critical', '2m'),
+    ServiceNotReady: rule('service', 'critical', '3m'),
+    ServicePartiallyReady: rule('service', 'warning', '5m'),
+    ServiceMetricsMissing: rule('service', 'warning', '5m'),
+    ServiceMajorDependencyDown: rule('service', 'critical', '3m'),
+    ServiceMinorDependencyDown: rule('service', 'warning', '10m'),
+    ServiceDependencyDegraded: rule('service', 'warning', '5m'),
   },
   dashboards: [
     'service-dependencies.json',

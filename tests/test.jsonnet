@@ -60,6 +60,7 @@ local check(time, expected) = {
       ],
     },
     import 'scenarios.libsonnet',
+    import 'service-alerts.libsonnet',
     import 'dependencies.libsonnet',
     import 'service-pods.libsonnet',
     import 'service-http.libsonnet',
