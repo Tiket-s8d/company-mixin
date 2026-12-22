@@ -2,6 +2,7 @@
 function(healthy, serviceLabel='service_name')
   assert healthy == 0 || healthy == 1 : 'healthyValue must be 0 or 1';
   assert std.member(['service_name', 'service'], serviceLabel) : 'Expected service_name or service';
+  local uid = 'company-service-dependencies';
   local ds = { type: 'prometheus', uid: '$datasource' };
   local http = (import 'service-http.libsonnet')(ds, 19);
   local client = (import 'service-http-client.libsonnet')(ds, http.nextY);
@@ -30,8 +31,29 @@ function(healthy, serviceLabel='service_name')
   local components(expr='states') = states(select(3), keys, expr);
   local up = states('service_up_status{' + service + '}', serviceLabel);
   local ready = states('service_ready_status{' + service + '}', serviceLabel);
+  // Only service dependencies get a destination. Preserve qualified names;
+  // for short names inherit the namespace from the caller, if present.
+  local withService(expr) = |||
+    WITH (
+      route = label_join((%(expr)s), "route_key", ":", "component_type", "component_name", "%(service)s"),
+      named = label_replace(route, "open_service", "$1", "route_key", "^service:([^:]+):.*$"),
+      qualified = label_replace(named, "open_service", "$1.$2", "route_key", "^service:([^.:]+):.+[.]([^.]+)$")
+    )
+    label_del(qualified, "route_key")
+  ||| % { expr: expr, service: serviceLabel };
+  // Only carry the incident window and datasource. The destination has its
+  // own component filters and derives its pod variables from service_name.
+  local openService(field, value='__value.raw') = {
+    matcher: field,
+    properties: [{ id: 'links', value: [{
+      title: 'Open service ${' + value + '}',
+      url: '/d/' + uid + '/services-dependencies?var-service_name=${' + value + ':percentencode}' +
+           '&${datasource:queryparam}&from=${__from}&to=${__to}',
+      targetBlank: true,
+    }] }],
+  };
   // count_values attaches each count as a label to a single series of value 1.
-  local details = components(|||
+  local details = components(withService(|||
     label_join(
       states
       * on (%(keys)s) group_left(ok)
@@ -40,19 +62,29 @@ function(healthy, serviceLabel='service_name')
         count_values by (%(keys)s) ("total", count by (%(keys)s) (passing)),
       "reporting", "/", "ok", "total"
     )
-  ||| % { keys: keys });
-  // Grafana derives nodes directly from the source and target fields.
+  ||| % { keys: keys }));
+  local targets = |||
+    label_replace(label_join(states, "target", ":", "component_type", "component_name"),
+                  "target", "$1", "target", "^service:(.+)$")
+  |||;
   local edges = components(|||
     WITH (
-      links = label_join(label_copy(states, "%(service)s", "source", "component_severity", "secondarystat"),
-                         "target", ":", "component_type", "component_name"),
-      targets = label_replace(links, "target", "$1", "target", "^service:(.+)$"),
-      ids = label_join(targets, "id", "|", "source", "target", "component_severity")
+      links = label_copy(%(targets)s, "%(service)s", "source", "component_severity", "secondarystat"),
+      ids = label_join(links, "id", "|", "source", "target", "component_severity")
     )
     label_set(ids == 2, "color", "#299c46", "mainstat", "Healthy")
     or label_set(ids == 1, "color", "#ff780a", "mainstat", "Partial")
     or label_set(ids == 0, "color", "#e02f44", "mainstat", "Unavailable")
-  ||| % { service: serviceLabel });
+  ||| % { service: serviceLabel, targets: targets });
+  // Node Graph reads links from a separate nodes frame. Several severities
+  // can share a node, and a self-reference must not duplicate the root.
+  local nodes = components(|||
+    WITH (
+      root = group by (id) (label_copy(states, "%(service)s", "id")),
+      deps = group by (id, open_service) (label_copy((%(routes)s), "target", "id"))
+    )
+    label_copy(root or on (id) deps, "id", "title")
+  ||| % { service: serviceLabel, routes: withService(targets) });
   local variable(name, caption, selector, multi=true, label=name) = {
     name: name, label: caption, type: 'query', datasource: ds, refresh: 1, sort: 1,
     query: 'label_values(' + selector + ', ' + label + ')',
@@ -95,7 +127,7 @@ function(healthy, serviceLabel='service_name')
       } },
     };
   {
-    uid: 'company-service-dependencies',
+    uid: uid,
     title: 'Services / Dependencies',
     schemaVersion: 39, tags: ['services', 'dependencies'], editable: true,
     time: { from: 'now-6h', to: 'now' }, refresh: '30s',
@@ -116,14 +148,17 @@ function(healthy, serviceLabel='service_name')
       row(10, 'Service & dependency health', 5),
       {
         id: 11, type: 'state-timeline', title: 'Health history · $service_name',
-        description: 'Each row compares reporting instances. Green: all healthy. Orange: some healthy. Red: none healthy. Gaps: no data.',
+        description: 'Click a service dependency to open its dashboard. Green means all instances are healthy, orange means some, red means none. Gaps indicate missing data.',
         datasource: ds, gridPos: position(0, 6, 24, 13),
         targets: [
           history('A', up, 'Service Up'),
           history('B', ready, 'Service Ready'),
-          history('C', components(), '{{component_severity}} · {{component_type}} / {{component_name}}'),
+          history('C', components(withService('states')), '{{component_severity}} · {{component_type}} / {{component_name}}'),
         ],
-        fieldConfig: { defaults: { mappings: mappings(), custom: { spanNulls: false } }, overrides: [] },
+        fieldConfig: {
+          defaults: { mappings: mappings(), custom: { spanNulls: false } },
+          overrides: [openService({ id: 'byRegexp', options: '^.* · service / .+$' }, '__field.labels.open_service')],
+        },
         options: {
           mergeValues: true, showValue: 'auto', rowHeight: 0.9,
           legend: { showLegend: true, displayMode: 'list', placement: 'bottom' },
@@ -133,7 +168,16 @@ function(healthy, serviceLabel='service_name')
     ] + http.panels + client.panels + pods.panels + [
       row(6, 'Dependency map', pods.nextY),
       panel(7, 'nodeGraph', 'Direct dependencies · $service_name', position(0, pods.nextY + 1, 24, 13), edges) {
-        description: 'Green = healthy, orange = partial, red = unavailable. Hover over a link for severity.',
+        description: 'Click a service node and choose Open service. Hover over a link for severity. Green means healthy, orange partial, red unavailable.',
+        targets+: [{ datasource: ds, refId: 'nodes', expr: nodes, instant: true, range: false, format: 'table' }],
+        transformations: [
+          // The Prometheus table may fill missing labels with ''. Leave the
+          // link field undefined on these rows so Grafana omits the menu item.
+          { id: 'extractFields', options: { source: 'open_service', format: 'regexp', regExp: '/^(?<destination>.+)$/' } },
+          // Avoid displaying the grouping value (1) inside every node.
+          { id: 'filterFieldsByName', options: { exclude: { pattern: '^Value.*$' } } },
+        ],
+        fieldConfig: { defaults: {}, overrides: [openService({ id: 'byName', options: 'destination' })] },
         options: {},
       },
       row(8, 'Current status', pods.nextY + 14),
@@ -141,8 +185,8 @@ function(healthy, serviceLabel='service_name')
         description: 'Healthy / reporting counts binary samples, assuming one series per instance.',
         transformations: [{ id: 'organize', options: {
           excludeByName: { Time: true, ok: true, total: true, [serviceLabel]: true },
-          indexByName: { component_type: 0, component_name: 1, component_severity: 2, Value: 3, reporting: 4 },
-          renameByName: { component_type: 'Type', component_name: 'Component', component_severity: 'Severity', Value: 'Health', reporting: 'Healthy / reporting' },
+          indexByName: { component_type: 0, component_name: 1, component_severity: 2, Value: 3, reporting: 4, open_service: 5 },
+          renameByName: { component_type: 'Type', component_name: 'Component', component_severity: 'Severity', Value: 'Health', reporting: 'Healthy / reporting', open_service: 'Service dashboard' },
         } }],
         fieldConfig: { defaults: {}, overrides: [{
           matcher: { id: 'byName', options: 'Health' },
@@ -150,6 +194,8 @@ function(healthy, serviceLabel='service_name')
             { id: 'custom.cellOptions', value: { type: 'color-text' } },
             { id: 'mappings', value: mappings() },
           ],
+        }, openService({ id: 'byName', options: 'Service dashboard' }) {
+          properties+: [{ id: 'noValue', value: '' }],
         }] },
       },
     ],
