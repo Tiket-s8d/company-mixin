@@ -29,7 +29,8 @@ function(upstream, c)
     ),
   ];
   local application = (import 'service-alerts.libsonnet')(c);
-  local available = custom + application + [
+  local pods = (import 'pod-alerts.libsonnet')(c, upstream.grafanaDashboards['k8s-resources-pod.json'].uid);
+  local available = custom + application + pods.rules + [
     r
     for g in upstream.prometheusAlerts.groups
     for r in g.rules
@@ -40,10 +41,12 @@ function(upstream, c)
     assert std.length(matches) == 1 : 'Expected exactly one rule for ' + name;
     local rule = matches[0];
     local options = c.alerts[name];
+    local expr = (import 'single-cluster.libsonnet').expr(rule.expr);
+    local scoped = if name == 'KubePodNotReady' then pods.filterNotReady(expr) else expr;
     assert (options.scope == 'service') == std.member([a.alert for a in application], name)
            : 'Incorrect scope for ' + name;
     rule {
-      expr: withTeam((import 'single-cluster.libsonnet').expr(rule.expr), options.scope, c.ownerLabel, c.serviceLabel),
+      expr: withTeam(scoped, options.scope, c.ownerLabel, c.serviceLabel),
       'for': options['for'],
       labels+: { severity: options.severity },
     };

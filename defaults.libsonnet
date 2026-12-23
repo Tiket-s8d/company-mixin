@@ -17,6 +17,12 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
   alerts: {
     KubePodCrashLooping: rule('pod', 'critical', '5m'),
     KubePodNotReady: rule('pod', 'warning', '15m'),
+    KubePodPending: rule('pod', 'warning', '10m'),
+    KubePodUnschedulable: rule('pod', 'warning', '5m'),
+    KubePodUnknown: rule('pod', 'warning', '5m'),
+    KubePodFailed: rule('pod', 'warning', '1m'),
+    KubePodEvicted: rule('pod', 'warning', '1m'),
+    KubePodStuckTerminating: rule('pod', 'warning', '15m'),
     KubeContainerWaiting: rule('pod', 'warning', '1h'),
     KubeDeploymentReplicasMismatch: rule('deployment', 'warning', '15m'),
     KubeDeploymentRolloutStuck: rule('deployment', 'warning', '15m'),

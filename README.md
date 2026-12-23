@@ -30,6 +30,12 @@ make example FILE=oomkilled.jsonnet
 |---|---|
 | `crashloop.jsonnet` | KubePodCrashLooping |
 | `pod-not-ready.jsonnet` | KubePodNotReady |
+| `pod-pending.jsonnet` | KubePodPending |
+| `pod-unschedulable.jsonnet` | KubePodUnschedulable |
+| `pod-unknown.jsonnet` | KubePodUnknown |
+| `pod-failed.jsonnet` | KubePodFailed |
+| `pod-evicted.jsonnet` | KubePodEvicted |
+| `pod-stuck-terminating.jsonnet` | KubePodStuckTerminating |
 | `container-waiting.jsonnet` | KubeContainerWaiting |
 | `replicas-mismatch.jsonnet` | KubeDeploymentReplicasMismatch |
 | `rollout-stuck.jsonnet` | KubeDeploymentRolloutStuck |
@@ -44,7 +50,7 @@ make example FILE=oomkilled.jsonnet
 | `service-minor-dependency-down.jsonnet` | ServiceMinorDependencyDown |
 | `service-dependency-degraded.jsonnet` | ServiceDependencyDegraded |
 
-Для исключённого из основного профиля алерта пример берёт параметры из `defaults.libsonnet`. Отдельно доступен `make example FILE=pod.jsonnet` с тремя алертами, recording rules и дашбордом Pod.
+Для исключённого из основного профиля алерта пример берёт параметры из `defaults.libsonnet`. Команда `make example FILE=pod` собирает весь набор Pod и контейнеров (12 правил по умолчанию), recording rules и дашборд Pod в `generated/examples/pod/`. В набор входят и правила Pod из `defaults.libsonnet`, исключённые из основного профиля. Для выборочной установки используйте `make generate` со своим списком `alerts`.
 
 ## Алерты Service Health и Dependencies
 
@@ -191,7 +197,13 @@ Throttling требует `container_cpu_cfs_throttled_periods_total` и `contai
 | Правило | Условие | for |
 |---|---|---|
 | KubePodCrashLooping | CrashLoopBackOff за последние 5 минут | 5m |
-| KubePodNotReady | Pod не готов по критериям Mixin | 15m |
+| KubePodNotReady | В полном профиле Pod в Running, но условие Ready не выполнено | 15m |
+| KubePodPending | Pod остаётся в Pending | 10m |
+| KubePodUnschedulable | Планировщик не может назначить Pod на ноду | 5m |
+| KubePodUnknown | Фаза Unknown или удаление с причиной NodeLost | 5m |
+| KubePodFailed | Фаза Failed | 1m |
+| KubePodEvicted | Причина Evicted | 1m |
+| KubePodStuckTerminating | Pod остаётся после наступления времени удаления | 15m |
 | KubeContainerWaiting | Ожидание кроме CrashLoopBackOff | 1h |
 | KubeDeploymentReplicasMismatch | Доступных реплик меньше желаемого и обновлённые реплики не менялись 10 минут | 15m |
 | KubeDeploymentRolloutStuck | Progressing=False | 15m |
@@ -199,7 +211,16 @@ Throttling требует `container_cpu_cfs_throttled_periods_total` и `contai
 | KubeContainerFrequentRestarts | Не менее restartThreshold рестартов за 15 минут | 1m |
 | KubeContainerImagePullFailed | ErrImagePull или ImagePullBackOff | 5m |
 
-Первые пять выражений импортируются. Последние три находятся в `lib/alerts.libsonnet`. Для нового правила Kubernetes добавьте объект в `custom` и укажите в `alerts` его имя и `scope` со значением `pod` или `deployment`. Прикладные правила определены в `lib/service-alerts.libsonnet` и используют `scope: 'service'`. Результат выражения должен сохранять ключи сопоставления. Не включайте одновременно upstream join_labels и локальное обогащение для тех же меток.
+### Состояния Pod
+
+Шесть правил из `lib/pod-alerts.libsonnet` имеют уровень `warning`. Они используют [метрики Pod из kube-state-metrics](https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/workload/pod-metrics.md) и селектор `upstream.kubeStateMetricsSelector`. В аннотации `dashboard_url` подставляются namespace и имя Pod. Для полной ссылки укажите `grafanaUrl`. Если у метрики есть `uid`, при пересоздании Pod с прежним именем таймер начинается заново.
+
+- Проверка планирования использует `kube_pod_status_unschedulable` или `kube_pod_status_scheduled{condition="false"}`. Причина `SchedulingGated` исключает намеренное ожидание. Шесть новых правил исключают Pod с владельцем Job по `kube_pod_owner`.
+- Для удаления используется `kube_pod_deletion_timestamp`. Таймер начинается после наступления срока удаления. При активной причине `NodeLost` или фазе `Unknown` срабатывает KubePodUnknown. Для определения причин нужен `kube_pod_status_reason`.
+- В полном наборе KubePodNotReady оставляет Pending и Unknown отдельным правилам. KubePodPending пропускает проблемы планирования и загрузки образа, а KubePodFailed пропускает Evicted. Если специальное правило не выбрано, общее сохраняет охват. Поэтому одиночный пример может иметь более широкое условие, чем тот же алерт в наборе.
+- Состояние Succeeded не вызывает тревогу. Failed и Evicted проверяются, пока Pod виден в этом состоянии и удаление не началось. Если старый Pod остаётся в Kubernetes, алерт может сохраняться после запуска замены.
+
+Остальные правила Kubernetes берутся из Kubernetes Mixin и `lib/alerts.libsonnet`. Для нового правила Kubernetes добавьте объект в `custom` и укажите в `alerts` его имя и `scope` со значением `pod` или `deployment`. Прикладные правила определены в `lib/service-alerts.libsonnet` и используют `scope: 'service'`. Результат выражения должен сохранять ключи сопоставления. Не включайте одновременно upstream join_labels и локальное обогащение для тех же меток.
 
 ## Кому отправлять
 
@@ -233,4 +254,4 @@ Throttling требует `container_cpu_cfs_throttled_periods_total` и `contai
 
 ## Проверка
 
-`make test` собирает текущий профиль с проверками имён и структуры дашбордов. Затем в `.test/` независимо собирается эталонный профиль `defaults.libsonnet`. vmalert-tool проверяет все 15 алертов на синтетических данных, включая полную и частичную деградацию, восстановление, исчезновение метрик, изоляцию namespace и конфликт владельцев. Новые сценарии добавляйте в `tests/`. Изменения в `config.libsonnet` не меняют эталонные ожидания. Доставка в Alertmanager, доступность метрик и отображение в Grafana проверяются отдельно.
+`make test` собирает текущий профиль с проверками имён и структуры дашбордов. Затем в `.test/` независимо собирается эталонный профиль `defaults.libsonnet`. vmalert-tool проверяет все 21 правило на синтетических данных, включая переходы между состояниями Pod, полную и частичную деградацию, восстановление, исчезновение метрик, изоляцию namespace и конфликт владельцев. Новые сценарии добавляйте в `tests/`. Изменения в `config.libsonnet` не меняют эталонные ожидания. Доставка в Alertmanager, доступность метрик и отображение в Grafana проверяются отдельно.
