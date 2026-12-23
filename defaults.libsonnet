@@ -44,5 +44,5 @@ local rule(scope, severity, duration) = { scope: scope, severity: severity, 'for
     'k8s-resources-namespace.json',
     'k8s-resources-workload.json',
     'k8s-resources-pod.json',
-  ],
+  ] + std.objectFields(import 'lib/middleware/catalog.libsonnet'),
 }

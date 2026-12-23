@@ -52,6 +52,39 @@ make example FILE=oomkilled.jsonnet
 
 Для исключённого из основного профиля алерта пример берёт параметры из `defaults.libsonnet`. Команда `make example FILE=pod` собирает весь набор Pod и контейнеров (12 правил по умолчанию), recording rules и дашборд Pod в `generated/examples/pod/`. В набор входят и правила Pod из `defaults.libsonnet`, исключённые из основного профиля. Для выборочной установки используйте `make generate` со своим списком `alerts`.
 
+## Дашборды Middleware
+
+Собрать все пять дашбордов или один из них можно из корня проекта
+
+```sh
+make example FILE=middleware
+make example FILE=kafka
+make example FILE=rabbitmq
+make example FILE=redis
+make example FILE=mongodb
+make example FILE=cassandra
+```
+
+Первая команда сохраняет пять JSON в `generated/examples/middleware/`. Например, команда для Kafka сохраняет только `generated/examples/kafka/kafka.json`. Общая сборка `make generate` включает те же файлы в `generated/dashboards/`. Дашборды описаны на Jsonnet в `lib/middleware/` и работают без дополнительных recording rules.
+
+Импортируйте нужный JSON в Grafana через **Dashboards → New → Import**. Выберите Prometheus-источник, подключённый к VictoriaMetrics, затем **Job** и **Instance**. Одна пара `job` и `instance` должна соответствовать одной цели сбора. Это особенно важно для Kafka, где несколько экспортеров могут возвращать одни и те же смещения. Счётчики показывают скорость за последние 5 минут, таблицы — значения на конец выбранного периода. Все блоки можно свернуть.
+
+| Файл | Источник и метрика для выбора цели | Основные показатели |
+|---|---|---|
+| `kafka.json` | [kafka_exporter](https://github.com/danielqsj/kafka_exporter) · `kafka_brokers` | Брокеры, партиции без лидера, проблемы репликации, рост смещений, lag по топикам, группам и партициям |
+| `rabbitmq.json` | [rabbitmq_prometheus](https://www.rabbitmq.com/docs/prometheus) · `rabbitmq_process_resident_memory_bytes` | Подключения, публикации, подтверждения, повторная доставка, очереди, пороги памяти и диска |
+| `redis.json` | [redis_exporter](https://github.com/oliver006/redis_exporter) · `redis_up` | Клиенты, команды в секунду, доля попаданий в кеш, память, вытеснения, ключи и среднее время команд |
+| `mongodb.json` | [Percona MongoDB Exporter](https://github.com/percona/mongodb_exporter) · `mongodb_up` | Подключения, операции, задержки, WiredTiger, сеть, отставание реплик и клиентские запросы |
+| `cassandra.json` | [JMX Exporter с правилами Cassandra](https://github.com/prometheus/jmx_exporter/blob/main/examples/cassandra.yml) · `cassandra_compaction_pendingtasks` | Чтение и запись по keyspace, p95 и p99, данные на диске, compaction, отброшенные сообщения и таймауты |
+
+Если список **Job** пуст, выполните в Explore запрос вида `count by (job, instance) (kafka_brokers)`, подставив метрику из таблицы. Проверьте имена метрик и меток в своём экспортере. Сборка не устанавливает экспортеры и не меняет настройки сбора.
+
+- **Kafka.** Отрицательный lag исключается как неизвестный. Рост смещения — оценка активности записи. Уплотнение данных может оставлять пропуски между смещениями.
+- **RabbitMQ.** Для агрегированных данных оставьте Virtual host и Queue в положении All. Для отдельных очередей нужны метки `vhost` и `queue`, например из [эндпоинта /metrics/per-object](https://www.rabbitmq.com/docs/prometheus#prometheus-endpoint-per-object). Фильтры очередей не ограничивают счётчики каналов и ресурсы ноды.
+- **Redis.** При отсутствии обращений к кешу доля попаданий остаётся пустой. Значение `maxmemory=0` скрывает линию лимита. Для разбивки по командам требуются счётчики с меткой `cmd`.
+- **MongoDB.** Серверные панели используют `mongodb_ss_*` и `mongodb_rs_members_optimeDate`. Для отставания нужны данные о primary и secondary одного replica set. Два блока **Application** используют `dd_service_mongo_request_duration_seconds_{count,sum,bucket}` с метками `service`, `db_statement` и `error`. Выберите приложение в **Client service**. Эти метрики описывают его обращения ко всем MongoDB, так как в них нет привязки к выбранному серверу.
+- **Cassandra.** JMX scrape показывает доступность цели сбора. Процентили берутся для выбранной ноды по каждому keyspace. Учитываются счётчики с суффиксом `_total` и без него. При другом профиле JMX имена могут отличаться.
+
 ## Алерты Service Health и Dependencies
 
 Все семь правил включены в `make generate`. Каждое правило проверяет все сервисы с непустой меткой `service_name` в источнике vmalert. Например, для проверки одного правила выполните `make example FILE=service-major-dependency-down`. Файлы появятся в `generated/examples/service-major-dependency-down/`.
@@ -236,7 +269,7 @@ Throttling требует `container_cpu_cfs_throttled_periods_total` и `contai
 | vmrule-recording.yaml | Отдельный VMRule с группами k8s.rules.* для дашбордов |
 | rules.yaml | Те же алерты для обычного vmalert |
 | recording-rules.yaml | Те же recording rules для обычного vmalert |
-| dashboards/*.json | Три дашборда Kubernetes и карта зависимостей сервисов |
+| dashboards/*.json | Три дашборда Kubernetes, карта зависимостей сервисов и пять дашбордов Middleware |
 
 Выберите один формат загрузки правил. Не дублируйте уже установленные правила и UID дашбордов. Проверьте namespace и ruleSelector у VMAlert, запись результатов recording rules и соответствие job в метриках. Дашборды сохраняют штатные фильтры Mixin. Переменная team в них не добавлена. Длительный ImagePullBackOff может вызвать и общий KubeContainerWaiting. При необходимости исключите его из профиля. Каталог generated/dashboards предназначен только для результатов сборки, его JSON обновляются при каждом запуске.
 

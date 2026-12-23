@@ -2,6 +2,11 @@ function(alerts, dashboards, c)
   local actual = std.sort([a.alert for a in alerts]);
   local expected = std.objectFields(c.alerts);
   local expectedRows = {
+    'kafka.json': ['Overview · $instance', 'Brokers & replication', 'Topics', 'Consumer groups', 'Partition detail'],
+    'rabbitmq.json': ['Overview · $instance', 'Message flow · node', 'Queues', 'Queue detail', 'Node resources'],
+    'redis.json': ['Overview · $instance', 'Activity', 'Clients & throughput', 'Memory & eviction', 'Cache & keys', 'Commands'],
+    'mongodb.json': ['Overview · $instance', 'Operations', 'Connections & network', 'WiredTiger & replication', 'Application calls · $app', 'Application latency · $app'],
+    'cassandra.json': ['Overview · $instance', 'Throughput', 'Latency', 'Storage & compaction', 'Node errors'],
     'service-dependencies.json': ['Service · $service_name', 'Service & dependency health', 'HTTP', 'HTTP Client', 'Kubernetes Pods', 'Dependency map', 'Current status'],
     'k8s-resources-namespace.json': ['Overview', 'CPU', 'Memory', 'Network', 'Storage I/O'],
     'k8s-resources-pod.json': ['CPU', 'Memory', 'Network', 'Storage I/O'],
@@ -22,4 +27,5 @@ function(alerts, dashboards, c)
   // Sorting instead of taking a set also catches duplicate alert names.
   assert actual == expected : 'Expected alerts %s, got %s' % [expected, actual];
   assert std.objectFields(dashboards) == std.sort(c.dashboards) : 'Dashboard filenames differ from config';
+  assert std.length(std.set([dashboards[k].uid for k in c.dashboards])) == std.length(c.dashboards) : 'Duplicate dashboard UID';
   std.all([checkDashboard(name) for name in c.dashboards])

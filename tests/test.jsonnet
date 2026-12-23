@@ -66,5 +66,6 @@ local check(time, expected) = {
     import 'service-pods.libsonnet',
     import 'service-http.libsonnet',
     import 'service-http-client.libsonnet',
+    import 'middleware.libsonnet',
   ],
 }
